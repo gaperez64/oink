@@ -184,13 +184,21 @@ EP (clipped)    | Polynomial-time Extremal Prices with a clipped energy measure
 EP (sign)       | Polynomial-time Extremal Prices with the winner-sign oracle
 
 The solvers `--strpm` and `--strpm-simd` try pairs of Strahler numbers `k` and bit budgets `t`,
-starting at `(1,1)` with Odd counters first. By default they keep solved dominions between
-pairs (shaving). Add `-c no-shaving` to start each pair from the original subgame.
+starting at `(1,1)`. They run Odd counters first, then Even counters at the same pair on
+any remaining vertices. The one-branch tree (`k = 1`) needs only one bit budget.
+
+By default the solvers keep solved dominions between pairs (shaving). After both passes,
+they defer a productive pair's retry to give a new pair a turn. If a larger budget at the
+same `k` also makes progress, they retry the cheaper pair until it stalls. With `ratio`,
+if the larger budget solves more than twice as many vertices, they instead queue a pair
+with both parameters doubled when it fits the bounds.
+
+Add `-c no-shaving` to start each new pair from the original subgame and skip retries.
 Combine it with an ordering using a comma, as in `oink --strpm -c approx,no-shaving game.pg`.
 
 * `-c ratio` (default) tries pairs that fit both players' tree heights first and orders
   each group by the integer ratio of the larger parameter to the smaller.
-* `-c approx` estimates tree sizes, using the size recurrence for budgets below four bits.
+* `-c approx` estimates tree sizes, using cached recurrence values for budgets below four bits.
 * `-c size` computes tree sizes by recurrence.
 
 All three solvers hand any remaining vertices to tangle learning when they exhaust
