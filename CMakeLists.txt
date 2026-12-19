@@ -569,9 +569,12 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
                 add_test(NAME TestSolverSTRPMSIMD COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --strpm-simd)
                 add_test(NAME TestSolverSTRPMSIMDOptions COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --strpm-simd=no-shaving,approx --strpm-simd=size)
                 add_test(NAME TestSolverSSPMSIMD COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --sspm-simd)
+                add_strpm_test(ForcedCycle300 sspm-simd)
             endif()
             foreach(solver IN LISTS strahler_solvers)
                 add_strpm_test(MixedCycles ${solver})
+                add_strpm_test(RootCap ${solver})
+                add_strpm_test(ForcedCycle300 ${solver})
                 add_test(NAME TestVB233-${solver}
                     COMMAND solve --${solver} --no --verify -w -1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/vb233)
                 add_test(NAME TestVB233-${solver}-no-shaving
