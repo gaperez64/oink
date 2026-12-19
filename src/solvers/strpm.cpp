@@ -876,7 +876,6 @@ STRPMBase::search(int max_k, int max_t)
     std::function<void()> restore;
     if (always_reset) restore = save_state();
     Pair deferred{};
-    std::size_t deferred_solved = 0;
     while (!pq.empty()) {
         auto [k, t] = pq.top();
         pq.pop();
@@ -884,18 +883,12 @@ STRPMBase::search(int max_k, int max_t)
         if (disabled.all()) return;
         if (!always_reset && k > 1 && solved) {
             if (deferred.first == k && deferred.second < t) {
-                // If the extra bits more than double progress, offer a larger
-                // pair at the same ratio. Otherwise retry the cheaper pair.
-                if (order == Order::Ratio && solved > 2 * deferred_solved) {
-                    enqueue({2 * k, 2 * t});
-                } else {
-                    while (trial_pair(deferred)) {
-                        if (disabled.all()) return;
-                    }
+                // Shaving at the larger budget can make the cheaper pair productive again.
+                while (trial_pair(deferred)) {
+                    if (disabled.all()) return;
                 }
             }
             deferred = {k, t};
-            deferred_solved = solved;
         }
         enqueue({k+1, t});
         // A one-branch host is independent of the bit budget.

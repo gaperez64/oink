@@ -189,9 +189,7 @@ any remaining vertices. The one-branch tree (`k = 1`) needs only one bit budget.
 
 By default the solvers keep solved dominions between pairs (shaving). After both passes,
 they defer a productive pair's retry to give a new pair a turn. If a larger budget at the
-same `k` also makes progress, they retry the cheaper pair until it stalls. With `ratio`,
-if the larger budget solves more than twice as many vertices, they instead queue a pair
-with both parameters doubled when it fits the bounds.
+same `k` also makes progress, they retry the cheaper pair until it stalls.
 
 Add `-c no-shaving` to start each new pair from the original subgame and skip retries.
 Combine it with an ordering using a comma, as in `oink --strpm -c approx,no-shaving game.pg`.
