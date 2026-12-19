@@ -558,6 +558,11 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
             add_test(NAME TestSolverSSPM COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --sspm)
             add_test(NAME TestSolverSTRPM COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --strpm)
             add_test(NAME TestSolverSTRPMOptions COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --strpm=no-shaving,approx --strpm=size)
+            function(add_strpm_test case solver)
+                add_test(NAME Test${case}-${solver} COMMAND ${CMAKE_COMMAND}
+                    "-DOINK=$<TARGET_FILE:solve>" "-DSOLVER=${solver}" "-DCASE=${case}"
+                    -P ${CMAKE_CURRENT_SOURCE_DIR}/test/test_strpm.cmake)
+            endfunction()
             set(strahler_solvers strpm)
             if(OINK_HAVE_SIMD)
                 list(APPEND strahler_solvers strpm-simd)
@@ -566,6 +571,7 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
                 add_test(NAME TestSolverSSPMSIMD COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --sspm-simd)
             endif()
             foreach(solver IN LISTS strahler_solvers)
+                add_strpm_test(MixedCycles ${solver})
                 add_test(NAME TestVB233-${solver}
                     COMMAND solve --${solver} --no --verify -w -1 ${CMAKE_CURRENT_SOURCE_DIR}/tests/vb233)
                 add_test(NAME TestVB233-${solver}-no-shaving

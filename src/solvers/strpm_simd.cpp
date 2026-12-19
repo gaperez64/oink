@@ -464,7 +464,7 @@ STRPM_SIMDSolver::lift(int v, int target, int &str, int pl)
     }
 #endif
 
-    // if even owns and target is set, just check if specific target is better
+    // For a maximum, only the changed successor can improve the measure.
     if (owner(v) == pl and target != -1) {
         to_tmp(target);
 #ifndef NDEBUG
@@ -498,22 +498,13 @@ STRPM_SIMDSolver::lift(int v, int target, int &str, int pl)
         }
     }
 
-    // Pre-collect valid (non-disabled) successors to avoid branch
-    // mispredictions from the disabled check inside the hot loop.
-    // succs is a member vector, pre-reserved to nodecount() in run().
-    succs.clear();
-    for (auto curedge = outs(v); *curedge != -1; curedge++) {
-        int to = *curedge;
-        if (!disabled[to]) succs.push_back(to);
-    }
-    int nsuccs = static_cast<int>(succs.size());
-
     const bool do_prog = (pl == (pr&1));
     const bool want_max = (owner(v) == pl);
 
     bool first = true;
-    for (int si = 0; si < nsuccs; si++) {
-        int to = succs[si];
+    for (auto edge = outs(v); *edge != -1; ++edge) {
+        const int to = *edge;
+        if (disabled[to]) continue;
 
         to_tmp(to);
 #ifndef NDEBUG
@@ -610,19 +601,18 @@ STRPM_SIMDSolver::run(int t_val, int k_val, int depth, int player)
     }
 #endif
 
+    std::vector<int> choice(nodecount(), -1);
     for (int n=nodecount()-1; n>=0; n--) {
         if (disabled[n]) continue;
         lift_attempt++;
-        int s;
-        if (lift(n, -1, s, player)) {
+        if (lift(n, -1, choice[n], player)) {
             lift_count++;
             // lift_counters[n]++;
             for (auto curedge = ins(n); *curedge != -1; curedge++) {
                 int from = *curedge;
                 if (disabled[from]) continue;
                 lift_attempt++;
-                int s;
-                if (lift(from, n, s, player)) {
+                if (lift(from, n, choice[from], player)) {
                     lift_count++;
                     // lift_counters[from]++;
                     todo_push(from);
@@ -636,9 +626,10 @@ STRPM_SIMDSolver::run(int t_val, int k_val, int depth, int player)
         for (auto curedge = ins(n); *curedge != -1; curedge++) {
             int from = *curedge;
             if (disabled[from]) continue;
+            // A minimum can only rise if its chosen successor changed or is pending.
+            if (owner(from) != player && choice[from] != n && !dirty[choice[from]]) continue;
             lift_attempt++;
-            int s;
-            if (lift(from, n, s, player)) {
+            if (lift(from, n, choice[from], player)) {
                 lift_count++;
                 // lift_counters[from]++;
                 todo_push(from);
@@ -700,7 +691,6 @@ STRPM_SIMDSolver::run()
     if (priority(nodecount()-1) / 2 + 1 < TOP_SENTINEL) {
         Q.resize(nodecount());
         dirty.resize(nodecount());
-        succs.reserve(nodecount());
         search(k_repr, t_repr);
     }
 

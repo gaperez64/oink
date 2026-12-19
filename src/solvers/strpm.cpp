@@ -566,7 +566,7 @@ STRPMSolver::lift(int v, int target, int &str, int pl)
     }
 #endif
 
-    // if even owns and target is set, just check if specific target is better
+    // For a maximum, only the changed successor can improve the measure.
     if (owner(v) == pl and target != -1) {
         to_tmp(target);
 #ifndef NDEBUG
@@ -795,19 +795,18 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
     }
 #endif
 
+    std::vector<int> choice(nodecount(), -1);
     for (int n=nodecount()-1; n>=0; n--) {
         if (disabled[n]) continue;
         lift_attempt++;
-        int s;
-        if (lift(n, -1, s, player)) {
+        if (lift(n, -1, choice[n], player)) {
             lift_count++;
             // lift_counters[n]++;
             for (auto curedge = ins(n); *curedge != -1; curedge++) {
                 int from = *curedge;
                 if (disabled[from]) continue;
                 lift_attempt++;
-                int s;
-                if (lift(from, n, s, player)) {
+                if (lift(from, n, choice[from], player)) {
                     lift_count++;
                     // lift_counters[from]++;
                     todo_push(from);
@@ -821,9 +820,10 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
         for (auto curedge = ins(n); *curedge != -1; curedge++) {
             int from = *curedge;
             if (disabled[from]) continue;
+            // A minimum can only rise if its chosen successor changed or is pending.
+            if (owner(from) != player && choice[from] != n && !dirty[choice[from]]) continue;
             lift_attempt++;
-            int s;
-            if (lift(from, n, s, player)) {
+            if (lift(from, n, choice[from], player)) {
                 lift_count++;
                 // lift_counters[from]++;
                 todo_push(from);
@@ -919,55 +919,59 @@ STRPMBase::search(int max_k, int max_t)
     };
     std::priority_queue<Pair, std::vector<Pair>, decltype(compare)> pq(compare);
     std::set<Pair> tried;
-    pq.emplace(1, 1);
+    auto enqueue = [&](Pair pair) {
+        if (pair.first <= k_max && pair.second <= t_max && tried.insert(pair).second)
+            pq.push(pair);
+    };
+    enqueue({1, 1});
 
     std::set<std::tuple<int, int, int>> stalled;
     auto trial = [&](int player, Pair pair) {
         const int depth = player ? h1 : h0;
         const int k = std::min(pair.first, depth + 1);
         const int t = pair.second;
-        if (!stalled.emplace(player, k, t).second) return false;
+        if (!stalled.emplace(player, k, t).second) return std::size_t{0};
         const auto before = disabled.count();
         run(t, k, depth, player);
         const auto after = disabled.count();
         if (trace) logger << "Trial " << player << " k = " << k << ", t = " << t
                           << " solved " << after - before << std::endl;
-        if (after == before) return false;
         if (disabled.all()) logger << "Solved with k = " << k << ", t = " << t << std::endl;
-        stalled.clear();
-        return true;
+        if (after != before) stalled.clear();
+        return after - before;
+    };
+    auto trial_pair = [&](Pair pair) {
+        auto solved = trial(1, pair);
+        if (!disabled.all()) solved += trial(0, pair);
+        return solved;
     };
 
     std::function<void()> restore;
     if (always_reset) restore = save_state();
-    Pair deferred[2] = {};
+    Pair deferred{};
+    std::size_t deferred_solved = 0;
     while (!pq.empty()) {
         auto [k, t] = pq.top();
         pq.pop();
-        for (int player : {1, 0}) {
-            if (!trial(player, {k, t})) continue;
-            if (disabled.all()) return;
-            // Try both sides with the cheap one-branch tree. Otherwise stay
-            // with a productive side until it stalls.
-            if (always_reset || k == 1) continue;
-
-            // Give a fresh pair a turn first. If two budgets at the same k
-            // keep shaving this side, alternate them before growing the tree.
-            Pair current{k, t};
-            auto &previous = deferred[player];
-            if (previous.first == k) {
-                while (trial(player, previous)) {
-                    if (disabled.all()) return;
-                    std::swap(previous, current);
+        const auto solved = trial_pair({k, t});
+        if (disabled.all()) return;
+        if (!always_reset && k > 1 && solved) {
+            if (deferred.first == k && deferred.second < t) {
+                // If the extra bits more than double progress, offer a larger
+                // pair at the same ratio. Otherwise retry the cheaper pair.
+                if (order == Order::Ratio && solved > 2 * deferred_solved) {
+                    enqueue({2 * k, 2 * t});
+                } else {
+                    while (trial_pair(deferred)) {
+                        if (disabled.all()) return;
+                    }
                 }
             }
-            previous = current;
-            break;
+            deferred = {k, t};
+            deferred_solved = solved;
         }
-        for (auto next : {Pair{k+1, t}, Pair{k, t+1}}) {
-            if (next.first <= k_max && next.second <= t_max && tried.insert(next).second)
-                pq.push(next);
-        }
+        enqueue({k+1, t});
+        enqueue({k, t+1});
         if (restore && !pq.empty()) {
             restore();
             stalled.clear();
@@ -976,8 +980,7 @@ STRPMBase::search(int max_k, int max_t)
 
     // With no new pairs left, exhaust the largest measure on the residual.
     if (!always_reset) {
-        const Pair largest{k_max, t_max};
-        while (trial(1, largest) || trial(0, largest)) {
+        while (trial_pair({k_max, t_max})) {
             if (disabled.all()) return;
         }
     }

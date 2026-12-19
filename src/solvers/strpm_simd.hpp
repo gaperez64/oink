@@ -167,10 +167,6 @@ protected:
 
     uint64_t *lift_counters;
 
-    // Reusable buffer for collecting valid successors in lift(),
-    // pre-reserved to nodecount() to avoid per-call heap allocation.
-    std::vector<int> succs;
-
     // Copy pm[idx] into tmp
     inline void to_tmp(int idx) {
         tmp_bits.copy_from(&pm[idx].bits[0], stdx::element_aligned);
