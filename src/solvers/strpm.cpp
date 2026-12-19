@@ -790,7 +790,7 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
 {
     t = t_val;
     h = depth + 1;
-    k = std::min(k_val, h);
+    k = k_val;
     lift_count = lift_attempt = 0;
 
 #ifndef NDEBUG
@@ -921,7 +921,7 @@ STRPMBase::search(int max_k, int max_t)
     // The host tree also contains the root above the priority levels.
     const int height = std::max(h0, h1) + 1;
     const int k_max = std::min({bits + 2, height, max_k});
-    const int t_max = std::min(bits, max_t);
+    const int t_max = std::min(std::max(1, bits), max_t);
 
     using Pair = std::pair<int, int>;
     TreeSizes sizes;
@@ -929,32 +929,73 @@ STRPMBase::search(int max_k, int max_t)
         if (order == Order::Approx) return ApproxSizeCompare{height}(lhs, rhs);
         if (order == Order::Size)
             return sizes.tree_size(lhs.first, lhs.second, height) > sizes.tree_size(rhs.first, rhs.second, height);
+        // Try pairs that fit both heights before growing only the even tree.
+        if ((lhs.first > h1 + 1) != (rhs.first > h1 + 1)) return lhs.first > h1 + 1;
         return RatioCompare{}(lhs, rhs);
     };
     std::priority_queue<Pair, std::vector<Pair>, decltype(compare)> pq(compare);
     std::set<Pair> tried;
     pq.emplace(1, 1);
 
+    std::set<std::tuple<int, int, int>> stalled;
+    auto trial = [&](int player, Pair pair) {
+        const int depth = player ? h1 : h0;
+        const int k = std::min(pair.first, depth + 1);
+        const int t = pair.second;
+        if (!stalled.emplace(player, k, t).second) return false;
+        const auto before = disabled.count();
+        run(t, k, depth, player);
+        const auto after = disabled.count();
+        if (trace) logger << "Trial " << player << " k = " << k << ", t = " << t
+                          << " solved " << after - before << std::endl;
+        if (after == before) return false;
+        if (disabled.all()) logger << "Solved with k = " << k << ", t = " << t << std::endl;
+        stalled.clear();
+        return true;
+    };
+
     std::function<void()> restore;
     if (always_reset) restore = save_state();
+    Pair deferred[2] = {};
     while (!pq.empty()) {
         auto [k, t] = pq.top();
-        const auto before = disabled.count();
-        run(t, k, h1, 1);
-        if (!disabled.all()) run(t, k, h0, 0);
-        if (disabled.all()) {
-            logger << "Solved with k = " << k << ", t = " << t << std::endl;
-            return;
-        }
-
-        // A smaller subgame may now fit the same pair.
-        if (!always_reset && disabled.count() > before) continue;
         pq.pop();
+        for (int player : {1, 0}) {
+            if (!trial(player, {k, t})) continue;
+            if (disabled.all()) return;
+            // Try both sides with the cheap one-branch tree. Otherwise stay
+            // with a productive side until it stalls.
+            if (always_reset || k == 1) continue;
+
+            // Give a fresh pair a turn first. If two budgets at the same k
+            // keep shaving this side, alternate them before growing the tree.
+            Pair current{k, t};
+            auto &previous = deferred[player];
+            if (previous.first == k) {
+                while (trial(player, previous)) {
+                    if (disabled.all()) return;
+                    std::swap(previous, current);
+                }
+            }
+            previous = current;
+            break;
+        }
         for (auto next : {Pair{k+1, t}, Pair{k, t+1}}) {
             if (next.first <= k_max && next.second <= t_max && tried.insert(next).second)
                 pq.push(next);
         }
-        if (restore && !pq.empty()) restore();
+        if (restore && !pq.empty()) {
+            restore();
+            stalled.clear();
+        }
+    }
+
+    // With no new pairs left, exhaust the largest measure on the residual.
+    if (!always_reset) {
+        const Pair largest{k_max, t_max};
+        while (trial(1, largest) || trial(0, largest)) {
+            if (disabled.all()) return;
+        }
     }
 }
 

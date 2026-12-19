@@ -578,7 +578,7 @@ STRPM_SIMDSolver::run(int t_val, int k_val, int depth, int player)
 {
     t = t_val;
     h = depth + 1;
-    k = std::min(k_val, h);
+    k = k_val;
     lift_count = lift_attempt = 0;
 
 #ifndef NDEBUG
