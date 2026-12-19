@@ -573,6 +573,8 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
             endif()
             foreach(solver IN LISTS strahler_solvers)
                 add_strpm_test(MixedCycles ${solver})
+                add_strpm_test(Retry24 ${solver})
+                add_strpm_test(Retry16 ${solver})
                 add_strpm_test(RootCap ${solver})
                 add_strpm_test(ForcedCycle300 ${solver})
                 add_test(NAME TestVB233-${solver}
