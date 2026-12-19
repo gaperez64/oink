@@ -51,40 +51,6 @@ struct RatioCompare {
     }
 };
 
-constexpr inline size_t binom(size_t n, size_t k) noexcept
-{
-    return
-      (        k> n  )? 0 :          // out of range
-      (k==0 || k==n  )? 1 :          // edge
-      (k==1 || k==n-1)? n :          // first
-      (     k+k < n  )?              // recursive:
-      (binom(n-1,k-1) * n)/k :       //  path to k=1   is faster
-      (binom(n-1,k) * n)/(n-k);      //  path to k=n-1 is faster
-}
-
-struct ApproxSizeCompare {
-    int h;
-
-    double approxSize(int k, int t) const 
-    {
-        if (k == 1) return 1;
-
-        double approximation = (k-1) * (std::log(static_cast<double>(h-1)/(k-1)) + 1) - 
-                               (std::log(2 * std::acos(-1.0) * (k-1))/2) - ((k-1)*(k-1))/static_cast<double>(2*(h-1));
-    
-        return (k + t)*std::log(2.0) + std::log(binom(t + k - 2, k + 2)) + approximation;
-    }
-
-    bool operator()(const std::pair<int,int>& lhs,
-                    const std::pair<int,int>& rhs) const 
-    {
-        auto lhs_size = approxSize(lhs.first, lhs.second);
-        auto rhs_size = approxSize(rhs.first, rhs.second);
-
-        return lhs_size > rhs_size;
-    }
-};
-
 // Count distinct values in the non-decreasing range [first, last).
 // tmp_d (the level array) is maintained non-decreasing, so a distinct-value
 // count equals 1 + (number of adjacent changes) — no hash set / allocation
@@ -704,6 +670,19 @@ struct TreeSizes
 {
     std::map<std::tuple<int, int, int>, double> treeU, treeV;
     double tree_size(int k, int t, int h);
+
+    double approx_log_size(int k, int t, int h)
+    {
+        if (k == 1) return 0;
+        // The binomial C(t + k - 2, k + 2) vanishes below four bits.
+        if (t < 4) return std::log(tree_size(k, t, h));
+
+        const double log_binom = std::lgamma(t + k - 1) - std::lgamma(k + 3) - std::lgamma(t - 3);
+        const double levels = k - 1;
+        const double approximation = levels * (std::log((h - 1) / levels) + 1)
+            - std::log(2 * std::acos(-1.0) * levels) / 2 - levels * levels / (2.0 * (h - 1));
+        return (k + t) * std::log(2.0) + log_binom + approximation;
+    }
 };
 
 double TreeSizes::tree_size(int k, int t, int h)
@@ -930,7 +909,8 @@ STRPMBase::search(int max_k, int max_t)
     using Pair = std::pair<int, int>;
     TreeSizes sizes;
     auto compare = [&](Pair lhs, Pair rhs) {
-        if (order == Order::Approx) return ApproxSizeCompare{height}(lhs, rhs);
+        if (order == Order::Approx)
+            return sizes.approx_log_size(lhs.first, lhs.second, height) > sizes.approx_log_size(rhs.first, rhs.second, height);
         if (order == Order::Size)
             return sizes.tree_size(lhs.first, lhs.second, height) > sizes.tree_size(rhs.first, rhs.second, height);
         // Try pairs that fit both heights before growing only the even tree.
