@@ -28,6 +28,7 @@
 
 #include "oink/intrinsics.hpp"
 #include "strpm.hpp"
+#include "tl.hpp"
 
 namespace pg {
 
@@ -859,7 +860,10 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
         if (disabled[v]) continue;
         if (pm_d[v][0] != -1) {
             if (owner(v) != player) {
-                if (lift(v, -1, getStrategy()[v], player)) logger << "error: " << v << " is not progressive!" << std::endl;
+                if (lift(v, -1, getStrategy()[v], player)) {
+                    logger << "error: " << v << " is not progressive!" << std::endl;
+                    THROW_ERROR("measure increased during strategy extraction");
+                }
             }
         }
     }
@@ -1006,6 +1010,11 @@ STRPMSolver::run()
     dirty.resize(nodecount());
     unstable.resize(nodecount());
     search(INT_MAX, INT_MAX);
+    if (!disabled.all()) {
+        logger << "strpm exhausted its search with " << nodecount() - disabled.count()
+               << " vertices unsolved; falling back to tangle learning." << std::endl;
+        finish_with<TLSolver>();
+    }
 }
 
 }

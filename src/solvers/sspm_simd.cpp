@@ -566,7 +566,10 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
         if (disabled[v]) continue;
         if (pm_levels[v*16] != -1) {
             if (owner(v) != player) {
-                if (lift(v, -1, getStrategy()[v], player)) logger << "error: " << v << " is not progressive!" << std::endl;
+                if (lift(v, -1, getStrategy()[v], player)) {
+                    logger << "error: " << v << " is not progressive!" << std::endl;
+                    THROW_ERROR("measure increased during strategy extraction");
+                }
             }
         }
     }
