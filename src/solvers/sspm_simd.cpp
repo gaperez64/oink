@@ -517,12 +517,8 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
     pm_nlanes.assign(nc, 1);
 
     // Initially, every string has all bits in the first level
-    uint16_t initial_mask[16] = {};
-    initial_mask[0] = (1 << l) - 1;
-    for (std::size_t n = 0; n < nc; n++)
-    {
-        std::memcpy(&pm_masks[n * lanes], initial_mask, sizeof(initial_mask));
-    }
+    const uint16_t initial_mask = (1u << l) - 1;
+    for (std::size_t n = 0; n < nc; n++) pm_masks[n * lanes] = initial_mask;
 
     for (int n=nodecount()-1; n>=0; n--) {
         if (disabled[n]) continue;
