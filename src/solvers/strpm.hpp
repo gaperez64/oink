@@ -64,7 +64,7 @@ public:
     STRPMSolver(Oink& oink, Game& game);
     virtual ~STRPMSolver();
 
-    virtual void run();
+    void run() override;
 
 protected:
     /**

@@ -134,7 +134,7 @@ public:
     STRPM_SIMDSolver(Oink& oink, Game& game);
     virtual ~STRPM_SIMDSolver();
 
-    virtual void run();
+    void run() override;
 
 protected:
     /**
