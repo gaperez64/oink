@@ -556,7 +556,7 @@ STRPMSolver::lift(int v, int target, int &str, int pl)
     if (pm_d[v][0] == -1) return false; // already Top
 
     const int pr = priority(v);
-    const int pindex = pl == 0 ? (h-1)-(pr+1)/2-1 : (h-1)-pr/2-1;
+    const int pindex = h - 2 - (pl == 0 ? pr / 2 + (pr & 1) : pr / 2);
 
 #ifndef NDEBUG
     if (trace >= 2) {

@@ -454,7 +454,7 @@ STRPM_SIMDSolver::lift(int v, int target, int &str, int pl)
     if (pm[v].nlanes > 0 and pm[v].levels[0] == TOP_SENTINEL) return false; // already Top
 
     const int pr = priority(v);
-    const int pindex = pl == 0 ? (h-1)-(pr+1)/2-1 : (h-1)-pr/2-1;
+    const int pindex = h - 2 - (pl == 0 ? pr / 2 + (pr & 1) : pr / 2);
 
 #ifndef NDEBUG
     if (trace >= 2) {

@@ -370,10 +370,10 @@ bool
 SSPM_SIMDSolver::lift(int v, int target, int &str, int pl)
 {
     // check if already Top
-    if (pm_levels[16*v] == -1) return false; // already Top
+    if (pm_levels[v * lanes] == -1) return false; // already Top
 
     const int pr = priority(v);
-    const int pindex = pl == 0 ? h-(pr+1)/2-1 : h-pr/2-1;
+    const int pindex = h - 1 - (pl == 0 ? pr / 2 + (pr & 1) : pr / 2);
 
 #ifndef NDEBUG
     if (trace >= 2) {
@@ -508,18 +508,20 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
 
     // Initialize progress measures using flat arrays.
     // Every node is set to the smallest leaf in the tree.
-    const int nc = nodecount();
-    pm_bits.assign(nc * 16, 0);
-    pm_levels.assign(nc * 16, 0);
-    pm_masks.assign(nc * 16, 0);
-    pm_nlanes.assign(nc, static_cast<uint16_t>(1));
+    const std::size_t nc = nodecount();
+    if (nc > pm_levels.max_size() / lanes) THROW_ERROR("SSPM-SIMD measure storage too large");
+    const std::size_t slots = nc * lanes;
+    pm_bits.assign(slots, 0);
+    pm_levels.assign(slots, 0);
+    pm_masks.assign(slots, 0);
+    pm_nlanes.assign(nc, 1);
 
     // Initially, every string has all bits in the first level
     uint16_t initial_mask[16] = {};
     initial_mask[0] = (1 << l) - 1;
-    for (int n = 0; n < nc; n++)
+    for (std::size_t n = 0; n < nc; n++)
     {
-        std::memcpy(&pm_masks[n * 16], initial_mask, sizeof(initial_mask));
+        std::memcpy(&pm_masks[n * lanes], initial_mask, sizeof(initial_mask));
     }
 
     for (int n=nodecount()-1; n>=0; n--) {
@@ -564,7 +566,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
 
     for (int v=0; v<nodecount(); v++) {
         if (disabled[v]) continue;
-        if (pm_levels[v*16] != -1) {
+        if (pm_levels[v * lanes] != -1) {
             if (owner(v) != player) {
                 if (lift(v, -1, getStrategy()[v], player)) {
                     logger << "error: " << v << " is not progressive!" << std::endl;
@@ -581,7 +583,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
             logger << "\033[1m" << label_vertex(v) << (owner(v)?" (odd)":" (even)") << "\033[m:";
             stream_pm(logger, v);
 
-            if (pm_levels[v*16] != -1) {
+            if (pm_levels[v * lanes] != -1) {
                 if (owner(v) != player) {
                     logger << " => " << label_vertex(getStrategy(v));
                 }
@@ -597,7 +599,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
 
     for (int v=0; v<nodecount(); v++) {
         if (disabled[v]) continue;
-        if (pm_levels[v*16] != -1) Solver::solve(v, 1-player, getStrategy(v));
+        if (pm_levels[v * lanes] != -1) Solver::solve(v, 1-player, getStrategy(v));
     }
 
     Solver::flush();
@@ -618,7 +620,7 @@ SSPM_SIMDSolver::run()
     // compute ml (max l) and the h for even/odd
     int ml = std::clamp(ceil_log2(nodecount()), 1, 16);
     int h0 = (max_prio/2)+1;
-    int h1 = (max_prio+1)/2;
+    int h1 = max_prio / 2 + (max_prio & 1);
 
     // create datastructures
     Q.resize(nodecount());
@@ -630,7 +632,7 @@ SSPM_SIMDSolver::run()
     // start with 1-bounded adaptive counters
     int i = 1;
     for (; i<=ml; i++) {
-        int _l = lift_count, _a = lift_attempt;
+        const uint64_t _l = lift_count, _a = lift_attempt;
         uint64_t _c = (nodecount() - disabled.count()), c;
 
         if (ODDFIRST) {
