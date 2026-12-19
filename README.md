@@ -183,10 +183,24 @@ PMA (e)         | Progress measures with attractors
 EP (clipped)    | Polynomial-time Extremal Prices with a clipped energy measure
 EP (sign)       | Polynomial-time Extremal Prices with the winner-sign oracle
 
-The solvers `--strpm` and `--strpm-simd` try pairs of Strahler numbers and bit budgets.
-Use `-c ratio` (the default) to order pairs by their ratio, `-c approx` to estimate tree sizes,
-or `-c size` to compute tree sizes by recurrence. To disable dominion shaving and start
-each pair from the original subgame, add `no-shaving`, as in `oink --strpm -c approx,no-shaving game.pg`.
+The solvers `--strpm` and `--strpm-simd` try pairs of Strahler numbers `k` and bit budgets `t`,
+starting at `(1,1)` with Odd counters first. By default they keep solved dominions between
+pairs (shaving). Add `-c no-shaving` to start each pair from the original subgame.
+Combine it with an ordering using a comma, as in `oink --strpm -c approx,no-shaving game.pg`.
+
+* `-c ratio` (default) tries pairs that fit both players' tree heights first and orders
+  each group by the integer ratio of the larger parameter to the smaller.
+* `-c approx` estimates tree sizes, using the size recurrence for budgets below four bits.
+* `-c size` computes tree sizes by recurrence.
+
+All three solvers hand any remaining vertices to tangle learning when they exhaust
+their bounds. For a game with `n` vertices and maximum priority `p`, let `b = floor(log2(n))`.
+
+* `--strpm` searches up to `k = min(b + 2, floor(p / 2) + 2)` and `t = max(1, b)`.
+  Each player's tree height includes the root.
+* `--strpm-simd` also limits `k` to 9 and `t` to 7. It goes directly to tangle learning
+  if `floor(p / 2) + 1 >= 65535`, since the 16-bit level value 65535 represents Top.
+* `--sspm-simd` tries bit budgets from 1 through `ceil(log2(n))`, clamped to 1–16 bits.
 
 ### Preprocessing
 
@@ -257,6 +271,8 @@ Some algorithms can solve the two binary counters games in polynomial time:
 
 - A C++17 compiler (GCC 9 or newer, or Clang) and CMake 3.14 or newer. On Windows, the library and the tests build with MSYS2.
 - CMake enables `--strpm-simd` and `--sspm-simd` when the standard library provides `<experimental/simd>`.
+  For local benchmarks, configure with `cmake -S . -B build -DOINK_BUILD_NATIVE=ON`
+  to tune the build for the current CPU. The default is off for portability.
 - [Lace](https://github.com/trolando/lace), the work-stealing framework used by the parallel solvers. By default CMake downloads it automatically with `git` during configuration, so the first build needs network access. To build offline, install Lace yourself and CMake will pick it up via `find_package(lace)`.
 - Optional: the `zlib`, `libbz2` and `liblzma` development packages enable transparent decompression of `.gz`, `.bz2` and `.xz` parity games. They are detected automatically; a missing library simply disables that input format.
 - Extremal Prices and the energy progress measures build by default. CMake uses installed Boost.Multiprecision
