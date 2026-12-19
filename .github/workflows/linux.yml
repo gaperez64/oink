@@ -32,6 +32,14 @@ jobs:
           -DOINK_BUILD_TESTS=ON
     - name: Build
       run: cmake --build build
+    - name: Require SIMD solvers and tests
+      if: matrix.cc == 'gcc-14' && matrix.build_type == 'RelWithDebInfo'
+      run: |
+        build/oink --solvers | grep -F ' strpm-simd:'
+        build/oink --solvers | grep -F ' sspm-simd:'
+        for test in TestSolverSTRPMSIMD TestSolverSTRPMSIMDOptions TestSolverSSPMSIMD; do
+          ctest --test-dir build --no-tests=error -R "^${test}$" --output-on-failure --timeout 60
+        done
     - name: Test
       run: ctest --test-dir build --output-on-failure -VV --timeout 60
     - name: Install

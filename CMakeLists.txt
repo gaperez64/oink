@@ -214,12 +214,22 @@ endif()
 
 # The SIMD solvers need the C++ Parallelism TS, which is not in every standard library.
 include(CheckCXXSourceCompiles)
-check_cxx_source_compiles("
-    #include <experimental/simd>
-    int main() {
-        std::experimental::fixed_size_simd<unsigned short, 16> v(1);
-        return std::experimental::find_last_set(v > 0);
-    }" OINK_HAVE_SIMD)
+function(oink_check_simd)
+    # try_compile does not inherit oink's cxx_std_17 compile feature.
+    get_target_property(CMAKE_CXX_STANDARD oink CXX_STANDARD)
+    if(NOT CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD LESS 17 OR CMAKE_CXX_STANDARD EQUAL 98)
+        set(CMAKE_CXX_STANDARD 17)
+    endif()
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    check_cxx_source_compiles("
+        #include <experimental/simd>
+        int main() {
+            std::experimental::fixed_size_simd<unsigned short, 16> v(1);
+            return std::experimental::find_last_set(v > 0);
+        }" OINK_HAVE_SIMD_CXX${CMAKE_CXX_STANDARD})
+    set(OINK_HAVE_SIMD "${OINK_HAVE_SIMD_CXX${CMAKE_CXX_STANDARD}}" PARENT_SCOPE)
+endfunction()
+oink_check_simd()
 if(OINK_HAVE_SIMD)
     target_compile_definitions(oink PRIVATE OINK_HAVE_SIMD)
     target_sources(oink PRIVATE src/solvers/sspm_simd.cpp src/solvers/strpm_simd.cpp)
