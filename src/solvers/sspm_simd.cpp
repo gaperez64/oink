@@ -14,7 +14,8 @@
  * limitations under the License.
  */
 
-#include <cstring> // for memset
+#include "oink/intrinsics.hpp"
+#include "tl.hpp"
 #include <iomanip>
 
 #include "sspm_simd.hpp"
@@ -156,7 +157,8 @@ SSPM_SIMDSolver::prog_tmp(int pindex, int h)
     {
         // 3 a - b: There is a 0 in there
         // Get the position of the 0
-        int last_zero = std::countl_one(static_cast<uint16_t>(tmp_bits[last_filled] | ~tmp_masks[last_filled]));
+        const uint16_t zeros = tmp_masks[last_filled] & ~tmp_bits[last_filled];
+        int last_zero = intrinsics::countl_zero64(zeros) - (64 - 16);
         if (tmp_levels[last_filled] == h)
         {
             // 3a: Zero in the bottom of the tree = change to 10*
@@ -176,7 +178,7 @@ SSPM_SIMDSolver::prog_tmp(int pindex, int h)
         {
             // Cut off the existing string at the 0
             tmp_masks[last_filled] = (1u << (15 - last_zero)) - 1;
-            int removed_bits = per_elem[last_filled] - std::popcount(static_cast<uint16_t>(tmp_masks[last_filled]));
+            int removed_bits = per_elem[last_filled] - intrinsics::popcount64(static_cast<uint16_t>(tmp_masks[last_filled]));
             tmp_bits[last_filled] &= tmp_masks[last_filled];
             // Add the remaining bits back in the next string as 0s
             tmp_levels[last_filled + 1] = tmp_levels[last_filled] + 1;
@@ -517,7 +519,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
     initial_mask[0] = (1 << l) - 1;
     for (int n = 0; n < nc; n++)
     {
-        std::memcpy(&pm_masks[n * 16], initial_mask, 16);
+        std::memcpy(&pm_masks[n * 16], initial_mask, sizeof(initial_mask));
     }
 
     for (int n=nodecount()-1; n>=0; n--) {
@@ -564,8 +566,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
         if (disabled[v]) continue;
         if (pm_levels[v*16] != -1) {
             if (owner(v) != player) {
-                // TODO: don't rely on the strategy array in the Game class
-                if (lift(v, -1, game.getStrategy()[v], player)) logger << "error: " << v << " is not progressive!" << std::endl;
+                if (lift(v, -1, getStrategy()[v], player)) logger << "error: " << v << " is not progressive!" << std::endl;
             }
         }
     }
@@ -579,7 +580,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
 
             if (pm_levels[v*16] != -1) {
                 if (owner(v) != player) {
-                    logger << " => " << label_vertex(game.getStrategy(v));
+                    logger << " => " << label_vertex(getStrategy(v));
                 }
             }
 
@@ -593,7 +594,7 @@ SSPM_SIMDSolver::run(int n_bits, int depth, int player)
 
     for (int v=0; v<nodecount(); v++) {
         if (disabled[v]) continue;
-        if (pm_levels[v*16] != -1) Solver::solve(v, 1-player, game.getStrategy(v));
+        if (pm_levels[v*16] != -1) Solver::solve(v, 1-player, getStrategy(v));
     }
 
     Solver::flush();
@@ -612,7 +613,7 @@ SSPM_SIMDSolver::run()
     int max_prio = priority(nodecount()-1);
 
     // compute ml (max l) and the h for even/odd
-    int ml = ceil_log2(nodecount());
+    int ml = std::clamp(ceil_log2(nodecount()), 1, 16);
     int h0 = (max_prio/2)+1;
     int h1 = (max_prio+1)/2;
 
@@ -627,12 +628,12 @@ SSPM_SIMDSolver::run()
     int i = 1;
     for (; i<=ml; i++) {
         int _l = lift_count, _a = lift_attempt;
-        uint64_t _c = game.count_unsolved(), c;
+        uint64_t _c = (nodecount() - disabled.count()), c;
 
         if (ODDFIRST) {
             // run odd counters
             run(i, h1, 1);
-            c = game.count_unsolved();
+            c = (nodecount() - disabled.count());
             logger << "after odd  with k=" << i << ", " << std::setw(9) << lift_count-_l << " lifts, " << std::setw(9) << lift_attempt-_a << " lift attempts, " << c << " unsolved left." << std::endl;
 
             // if now solved, no need to run odd counters
@@ -640,12 +641,12 @@ SSPM_SIMDSolver::run()
 
             // run even counters
             run(i, h0, 0);
-            c = game.count_unsolved();
+            c = (nodecount() - disabled.count());
             logger << "after even with k=" << i << ", " << std::setw(9) << lift_count-_l << " lifts, " << std::setw(9) << lift_attempt-_a << " lift attempts, " << c << " unsolved left." << std::endl;
         } else {
             // run even counters
             run(i, h0, 0);
-            c = game.count_unsolved();
+            c = (nodecount() - disabled.count());
             logger << "after even with k=" << i << ", " << std::setw(9) << lift_count-_l << " lifts, " << std::setw(9) << lift_attempt-_a << " lift attempts, " << c << " unsolved left." << std::endl;
 
             // if now solved, no need to run odd counters
@@ -653,7 +654,7 @@ SSPM_SIMDSolver::run()
 
             // run odd counters
             run(i, h1, 1);
-            c = game.count_unsolved();
+            c = (nodecount() - disabled.count());
             logger << "after odd  with k=" << i << ", " << std::setw(9) << lift_count-_l << " lifts, " << std::setw(9) << lift_attempt-_a << " lift attempts, " << c << " unsolved left." << std::endl;
         }
 
@@ -667,6 +668,12 @@ SSPM_SIMDSolver::run()
         }
     }
 
+    // Each lane stores at most 16 bits. Finish any larger residual game safely.
+    if (!disabled.all()) {
+        logger << "sspm-simd exhausted its bit budget, falling back to tangle learning." << std::endl;
+        finish_with<TLSolver>();
+        return;
+    }
     logger << "solved with " << lift_count << " lifts, " << lift_attempt << " lift attempts, max l " << i << "." << std::endl;
 }
 

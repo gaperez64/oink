@@ -19,6 +19,7 @@
 
 #include "oink/solver.hpp"
 #include <experimental/simd>
+#include <cstring>
 
 namespace stdx = std::experimental;
 using simd_uint16 = stdx::fixed_size_simd<uint16_t, 16>;
@@ -140,7 +141,7 @@ protected:
         simd_uint16 stp_v;
         stp_v.copy_from(stp_arr, stdx::element_aligned);
         simd_uint16_mask smaller_than_p = has_bits and (stp_v > simd_uint16(0));
-        return stdx::find_last_set(smaller_than_p);
+        return stdx::none_of(smaller_than_p) ? -1 : stdx::find_last_set(smaller_than_p);
     }
 
     // Render pm[idx] to given ostream

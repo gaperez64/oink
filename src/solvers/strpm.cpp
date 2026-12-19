@@ -14,22 +14,24 @@
  * limitations under the License.
  */
 
-#include <iomanip>
-#include <unordered_map>
-#include <unordered_set>
+#include <climits>
+#include <cmath>
+#include <functional>
+#include <map>
 #include <queue>
-#include <boost/functional/hash.hpp>
+#include <set>
+#include <sstream>
 #include <stack>
+#include <tuple>
+#include <unordered_set>
 #include <utility>
 
+#include "oink/intrinsics.hpp"
 #include "strpm.hpp"
-
-#define ODDFIRST 1
-#define ALWAYS_RESET 0
 
 namespace pg {
 
-STRPMSolver::STRPMSolver(Oink& oink, Game& game) : Solver(oink, game)
+STRPMSolver::STRPMSolver(Oink& oink, Game& game) : STRPMBase(oink, game)
 {
 }
 
@@ -67,7 +69,7 @@ struct ApproxSizeCompare {
         if (k == 1) return 1;
 
         double approximation = (k-1) * (std::log(static_cast<double>(h-1)/(k-1)) + 1) - 
-                               (std::log(2* M_PI * (k-1))/2) - ((k-1)*(k-1))/static_cast<double>(2*(h-1));
+                               (std::log(2 * std::acos(-1.0) * (k-1))/2) - ((k-1)*(k-1))/static_cast<double>(2*(h-1));
     
         return (k + t)*std::log(2.0) + std::log(binom(t + k - 2, k + 2)) + approximation;
     }
@@ -217,7 +219,7 @@ STRPMSolver::prog_tmp(int pindex, int h)
     }
 #endif
     // Calculate number of Non-Empty Strings (NES): count unique values in tmp_d up until there
-    int nes = count_distinct_nondecreasing(tmp_d.begin(), tmp_d.begin() + i + 1);
+    int nes = count_distinct_nondecreasing(tmp_d.begin(), tmp_d.begin() + (i + 1));
     assert (nes >= 0);
 #ifndef NDEBUG
     if (trace >= 2) logger << nes << std::endl;
@@ -249,7 +251,7 @@ STRPMSolver::prog_tmp(int pindex, int h)
 #ifndef NDEBUG
                 if (trace >= 2) logger <<  "Smaller than t\n";
 #endif
-                int new_index = std::min(std::cmp_equal(i+1, tmp_d.size()) ? tmp_d[i] : tmp_d[i+1] - 1, pindex);
+                int new_index = std::min(i+1 == int(tmp_d.size()) ? tmp_d[i] : tmp_d[i+1] - 1, pindex);
                 assert(new_index < h-1);
                 i ++;
 
@@ -265,7 +267,7 @@ STRPMSolver::prog_tmp(int pindex, int h)
                 }
                 
                 int total_nes = std::min((nes + h - 1 - new_index), k - 1);
-                if (std::cmp_greater(total_nes + t, tmp_b.size()))
+                if (total_nes + t > int(tmp_b.size()))
                 {
                     size_t newBits = total_nes + t - tmp_d.size();
 #ifndef NDEBUG
@@ -371,7 +373,7 @@ STRPMSolver::prog_tmp(int pindex, int h)
             tmp_b[i] = 1;
             // TODO: maybe find more elegant way to avoid setting the index too high as opposed to starting out one lower...
             tmp_d[i] = std::min(tmp_d[i], pindex+1) - 2;
-            if (std::cmp_greater(t + k - 1, tmp_b.size()))
+            if (t + k - 1 > int(tmp_b.size()))
             {
                 size_t newBits = t + k - 1 - tmp_d.size();
 #ifndef NDEBUG
@@ -410,9 +412,9 @@ STRPMSolver::prog_tmp(int pindex, int h)
     #ifndef NDEBUG
         if (trace >= 2) logger << "Needed nes: " << no_of_needed_nes << ", available levels: " << available_nes << std::endl;
     #endif
-        while (std::cmp_greater_equal(tmp_b.size(), i + no_of_needed_nes))
+        while (int(tmp_b.size()) >= i + no_of_needed_nes)
         {
-            assert (i >= 0 and std::cmp_less(i, tmp_d.size()));
+            assert (i >= 0 and i < int(tmp_d.size()));
             assert(set_index < h-1);
 #ifndef NDEBUG
             if (trace >= 2) logger << "Set bit " << i << " to " << set_index << std::endl;
@@ -424,7 +426,7 @@ STRPMSolver::prog_tmp(int pindex, int h)
         if (trace >= 2) logger << "Filling singles\n";
 #endif
         // Now assign the rest of the bits one level a piece
-        while (std::cmp_less(i, tmp_b.size()))
+        while (i < int(tmp_b.size()))
         {
             set_index ++;
 #ifndef NDEBUG
@@ -688,57 +690,6 @@ STRPMSolver::lift(int v, int target, int &str, int pl)
     }
 }
 
-static int
-ceil_log2(unsigned long long x)
-{
-    static const unsigned long long t[6] = {
-        0xFFFFFFFF00000000ull,
-        0x00000000FFFF0000ull,
-        0x000000000000FF00ull,
-        0x00000000000000F0ull,
-        0x000000000000000Cull,
-        0x0000000000000002ull
-    };
-
-    int y = (((x & (x - 1)) == 0) ? 0 : 1);
-    int j = 32;
-    int i;
-
-    for (i = 0; i < 6; i++) {
-        int k = (((x & t[i]) == 0) ? 0 : j);
-        y += k;
-        x >>= k;
-        j >>= 1;
-    }
-
-    return y;
-}
-
-static int
-floor_log2 (unsigned long long x)
-{
-    static const unsigned long long t[6] = {
-        0xFFFFFFFF00000000ull,
-        0x00000000FFFF0000ull,
-        0x000000000000FF00ull,
-        0x00000000000000F0ull,
-        0x000000000000000Cull,
-        0x0000000000000002ull
-    };
-
-    int y = 0;             // no +1 for non-powers of two[2][1]
-    int j = 32;
-
-    for (int i = 0; i < 6; i++) {
-        int k = (((x & t[i]) == 0) ? 0 : j);
-        y += k;
-        x >>= k;
-        j >>= 1;
-    }
-
-    return y;
-}
-
 struct Node
 {
     int k;
@@ -748,14 +699,13 @@ struct Node
 };
 
 
-// Keep track of already computed sizes, this is cached beyond single calls of
-// tree_size below
-std::unordered_map<std::tuple<int, int, int>, unsigned,
-                   boost::hash<std::tuple<int, int, int>>> treeU;
-std::unordered_map<std::tuple<int, int, int>, unsigned,
-                   boost::hash<std::tuple<int, int, int>>> treeV;
+struct TreeSizes
+{
+    std::map<std::tuple<int, int, int>, double> treeU, treeV;
+    double tree_size(int k, int t, int h);
+};
 
-unsigned tree_size(int k, int t, int h) 
+double TreeSizes::tree_size(int k, int t, int h)
 {
     std::stack<Node> stack;
 
@@ -835,29 +785,13 @@ unsigned tree_size(int k, int t, int h)
     return treeU[std::make_tuple(k, t, h)];
 }
 
-struct SizeCompare
-{
-    int h;
-
-    bool operator()(const std::pair<int,int>& lhs,
-                    const std::pair<int,int>& rhs) const 
-    {
-        auto lhs_size = tree_size(lhs.first, lhs.second, h);
-        auto rhs_size = tree_size(rhs.first, rhs.second, h);
-        
-        return lhs_size > rhs_size;
-    }
-};
-
-
 void
 STRPMSolver::run(int t_val, int k_val, int depth, int player)
 {
-    // Marcin's word: think of h as the number of priorities of the
-    // opponent... PLUS ONE!
     t = t_val;
-    h = depth + 1;  // FIXME: This is Guillermo's hack, the +1
-    k = k_val;  // Maybe possible: std::min(t + 2, h);
+    h = depth + 1;
+    k = std::min(k_val, h);
+    lift_count = lift_attempt = 0;
 
 #ifndef NDEBUG
     logger << "Strahler-tree parameters for player " << player << ": k = " << k << ", t = " << t << ", h = " << h << std::endl;
@@ -925,8 +859,7 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
         if (disabled[v]) continue;
         if (pm_d[v][0] != -1) {
             if (owner(v) != player) {
-                // TODO: don't rely on the strategy array in the Game class
-                if (lift(v, -1, game.getStrategy()[v], player)) logger << "error: " << v << " is not progressive!" << std::endl;
+                if (lift(v, -1, getStrategy()[v], player)) logger << "error: " << v << " is not progressive!" << std::endl;
             }
         }
     }
@@ -940,7 +873,7 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
 
             if (pm_d[v][0] != -1) {
                 if (owner(v) != player) {
-                    logger << " => " << label_vertex(game.getStrategy(v));
+                    logger << " => " << label_vertex(getStrategy(v));
                 }
             }
 
@@ -954,140 +887,84 @@ STRPMSolver::run(int t_val, int k_val, int depth, int player)
 
     for (int v=0; v<nodecount(); v++) {
         if (disabled[v]) continue;
-        if (pm_d[v][0] != -1) Solver::solve(v, 1-player, game.getStrategy(v));
+        if (pm_d[v][0] != -1) Solver::solve(v, 1-player, getStrategy(v));
     }
 
     Solver::flush();
 }
 
+bool
+STRPMBase::parseOptions(std::string& options)
+{
+    std::istringstream input(options);
+    std::string option;
+    while (std::getline(input, option, ',')) {
+        if (option == "no-shaving") always_reset = true;
+        else if (option == "ratio") order = Order::Ratio;
+        else if (option == "approx") order = Order::Approx;
+        else if (option == "size") order = Order::Size;
+        else {
+            logger << "Unknown Strahler option: " << option << std::endl;
+            return false;
+        }
+    }
+    return true;
+}
+
+void
+STRPMBase::search(int max_k, int max_t)
+{
+    const int max_prio = priority(nodecount()-1);
+    const int h0 = max_prio / 2 + 1;
+    const int h1 = max_prio / 2 + (max_prio & 1);
+    const int bits = 63 - intrinsics::countl_zero64(nodecount());
+    // The host tree also contains the root above the priority levels.
+    const int height = std::max(h0, h1) + 1;
+    const int k_max = std::min({bits + 2, height, max_k});
+    const int t_max = std::min(bits, max_t);
+
+    using Pair = std::pair<int, int>;
+    TreeSizes sizes;
+    auto compare = [&](Pair lhs, Pair rhs) {
+        if (order == Order::Approx) return ApproxSizeCompare{height}(lhs, rhs);
+        if (order == Order::Size)
+            return sizes.tree_size(lhs.first, lhs.second, height) > sizes.tree_size(rhs.first, rhs.second, height);
+        return RatioCompare{}(lhs, rhs);
+    };
+    std::priority_queue<Pair, std::vector<Pair>, decltype(compare)> pq(compare);
+    std::set<Pair> tried;
+    pq.emplace(1, 1);
+
+    std::function<void()> restore;
+    if (always_reset) restore = save_state();
+    while (!pq.empty()) {
+        auto [k, t] = pq.top();
+        const auto before = disabled.count();
+        run(t, k, h1, 1);
+        if (!disabled.all()) run(t, k, h0, 0);
+        if (disabled.all()) {
+            logger << "Solved with k = " << k << ", t = " << t << std::endl;
+            return;
+        }
+
+        // A smaller subgame may now fit the same pair.
+        if (!always_reset && disabled.count() > before) continue;
+        pq.pop();
+        for (auto next : {Pair{k+1, t}, Pair{k, t+1}}) {
+            if (next.first <= k_max && next.second <= t_max && tried.insert(next).second)
+                pq.push(next);
+        }
+        if (restore && !pq.empty()) restore();
+    }
+}
+
 void
 STRPMSolver::run()
 {
-    int max_prio = priority(nodecount()-1);
-
-    // compute ml (max l) and the h for even/odd
-    int t_max = floor_log2(nodecount());
-    int h0 = (max_prio/2)+1;
-    int h1 = (max_prio+1)/2;
-
-    int h_max = std::max(h0, h1);
-    int k_max = std::min(t_max + 2, h_max);
-
-    // create datastructures
     Q.resize(nodecount());
     dirty.resize(nodecount());
     unstable.resize(nodecount());
-
-    // Create a priority queue for (k, t) pairs and push init with (1, 1)
-    std::priority_queue<
-        std::pair<int,int>,
-        std::vector<std::pair<int,int>>,
-        RatioCompare
-        //ApproxSizeCompare
-    > pq { };
-    pq.push({1, 1});
-    /*
-    To use SizeCompare:
-    std::priority_queue<
-        std::pair<int,int>,
-        std::vector<std::pair<int,int>>,
-        SizeCompare
-    > pq { SizeCompare { h_max } };
-    */
-
-    // Keep track of already tried combinations
-    std::unordered_set<std::pair<int, int>, boost::hash<std::pair<int, int>>> already_tried;
-
-#ifndef NDEBUG
-    logger << "Max t: " << t_max << ", max k: " << k_max << std::endl;
-#endif
-
-#if ALWAYS_RESET
-    bitset initial_disabled { disabled };
-    bitset initial_solved { game.getSolved() };
-#endif
-    
-    while (!pq.empty()) {
-        // Step 1: Get values
-        auto [k_val, t_val] = pq.top();
-        pq.pop();
-
-        // Step 2: Reset the game - we want to know whether this combination can solve the game on its own
-        lift_count = 0, lift_attempt = 0;
-        uint64_t c;
-
-#if ALWAYS_RESET
-        game.reset_to_initial(initial_solved);
-        reset_to_initial(initial_disabled);
-#endif
-
-#ifndef NDEBUG
-        logger << "Currently unsolved: " << game.count_unsolved() << std::endl;
-#endif
-
-        // Step 3: Actually do the solving
-        if (ODDFIRST) {
-            // run odd counters
-            run(t_val, k_val, h1, 1);
-            c = game.count_unsolved();
-#ifndef NDEBUG
-            logger << "after odd, " << std::setw(9) << lift_count << " lifts, " << std::setw(9) << lift_attempt << " lift attempts, " << c << " unsolved left." << std::endl;
-#endif
-            // if now solved, no need to run odd counters
-            if (c != 0)
-            {
-                // run even counters
-                run(t_val, k_val, h0, 0);
-                c = game.count_unsolved();
-#ifndef NDEBUG
-                logger << "after even, " << std::setw(9) << lift_count << " lifts, " << std::setw(9) << lift_attempt << " lift attempts, " << c << " unsolved left." << std::endl;
-#endif
-            }
-            
-        } else {
-            // run even counters
-            run(t_val, k_val, h0, 0);
-            c = game.count_unsolved();
-#ifndef NDEBUG
-            logger << "after even, " << std::setw(9) << lift_count << " lifts, " << std::setw(9) << lift_attempt << " lift attempts, " << c << " unsolved left." << std::endl;
-#endif
-            // if now solved, no need to run odd counters
-            if (c != 0)
-            {
-                // run odd counters
-                run(t_val, k_val, h1, 1);
-                c = game.count_unsolved();
-#ifndef NDEBUG
-                logger << "after odd, " << std::setw(9) << lift_count << " lifts, " << std::setw(9) << lift_attempt << " lift attempts, " << c << " unsolved left." << std::endl;
-#endif
-            }
-        }
-
-        // Step 4: Check whether we solved the game
-        if (c == 0)
-        {
-            // We can stop, everything is solved!
-            logger << "Solved with k = " << k_val << ", t = " << t_val << std::endl;
-            break;
-        }
-        else if (k_val < k_max or t_val < t_max)
-        {
-            std::pair<int, int> candidate {k_val + 1, t_val};
-            if (k_val + 1 <= k_max and already_tried.find(candidate) == already_tried.end()) 
-            {
-                pq.push(candidate);
-                already_tried.insert(candidate);
-            }
-
-            candidate = { k_val, t_val + 1 };
-            if (t_val + 1 <= t_max and already_tried.find(candidate) == already_tried.end()) 
-            {
-                pq.push(candidate);
-                already_tried.insert(candidate);
-            }
-        }
-    }
-    
+    search(INT_MAX, INT_MAX);
 }
 
 }

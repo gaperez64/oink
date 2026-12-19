@@ -17,7 +17,7 @@
 #ifndef STRPM_SIMD_HPP
 #define STRPM_SIMD_HPP
 
-#include "oink/solver.hpp"
+#include "strpm.hpp"
 #include <experimental/simd>
 #include <cstring>
 #include <cstddef>
@@ -128,7 +128,7 @@ static_assert(offsetof(NodePM, nlanes) == 48);
 
 namespace pg {
 
-class STRPM_SIMDSolver : public Solver
+class STRPM_SIMDSolver : public STRPMBase
 {
 public:
     STRPM_SIMDSolver(Oink& oink, Game& game);
@@ -164,8 +164,6 @@ protected:
 
     uintqueue Q;
     bitset dirty;
-
-    bool always_reset = false;
 
     uint64_t *lift_counters;
 
@@ -250,7 +248,7 @@ protected:
     int lift_count = 0;
     int lift_attempt = 0;
 
-    void run(int t_val, int k_val, int depth, int player);
+    void run(int t_val, int k_val, int depth, int player) override;
 };
 
 }
