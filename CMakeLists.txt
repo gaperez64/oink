@@ -580,8 +580,9 @@ if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
                     FAIL_REGULAR_EXPRESSION "falling back to tangle learning")
                 # Both (2,2) and (3,1) solve vb032. The smaller tree must win.
                 add_test(NAME TestApproxOrder-${solver}
-                    COMMAND solve --${solver} --no --verify -w -1 -c approx,no-shaving ${CMAKE_CURRENT_SOURCE_DIR}/tests/vb032)
+                    COMMAND solve --${solver} --no --verify -w -1 -t -c approx,no-shaving ${CMAKE_CURRENT_SOURCE_DIR}/tests/vb032)
                 set_tests_properties(TestApproxOrder-${solver} PROPERTIES
+                    FAIL_REGULAR_EXPRESSION "Trial [01] k = 1, t = 2 "
                     PASS_REGULAR_EXPRESSION "Solved with k = 2, t = 2.*solution verified")
             endforeach()
             add_test(NAME TestSolverQPT COMMAND test_solvers ${CMAKE_CURRENT_SOURCE_DIR}/tests --qpt)

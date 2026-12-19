@@ -17,11 +17,9 @@
 #include <climits>
 #include <cmath>
 #include <functional>
-#include <map>
 #include <queue>
 #include <set>
 #include <sstream>
-#include <stack>
 #include <tuple>
 #include <unordered_set>
 #include <utility>
@@ -657,112 +655,41 @@ STRPMSolver::lift(int v, int target, int &str, int pl)
     }
 }
 
-struct Node
+// The binomial C(t + k - 2, k + 2) vanishes below four bits.
+static double approx_log_size(int k, int t, int h)
 {
-    int k;
-    int t;
-    int h;
-    bool isU;
-};
+    const double log_binom = std::lgamma(t + k - 1) - std::lgamma(k + 3) - std::lgamma(t - 3);
+    const double levels = k - 1;
+    const double approximation = levels * (std::log((h - 1) / levels) + 1)
+        - std::log(2 * std::acos(-1.0) * levels) / 2 - levels * levels / (2.0 * (h - 1));
+    return (k + t) * std::log(2.0) + log_binom + approximation;
+}
 
+using TreeSizes = std::vector<std::vector<double>>;
 
-struct TreeSizes
+static TreeSizes tree_sizes(int k_max, int t_max, int height, bool approximate)
 {
-    std::map<std::tuple<int, int, int>, double> treeU, treeV;
-    double tree_size(int k, int t, int h);
-
-    double approx_log_size(int k, int t, int h)
-    {
-        if (k == 1) return 0;
-        // The binomial C(t + k - 2, k + 2) vanishes below four bits.
-        if (t < 4) return std::log(tree_size(k, t, h));
-
-        const double log_binom = std::lgamma(t + k - 1) - std::lgamma(k + 3) - std::lgamma(t - 3);
-        const double levels = k - 1;
-        const double approximation = levels * (std::log((h - 1) / levels) + 1)
-            - std::log(2 * std::acos(-1.0) * levels) / 2 - levels * levels / (2.0 * (h - 1));
-        return (k + t) * std::log(2.0) + log_binom + approximation;
+    // U and V have one leaf at t = 0, as does U at k = 1.
+    TreeSizes u(k_max + 1, std::vector<double>(t_max + 1, 1));
+    const int exact = approximate ? std::min(t_max, 3) : t_max;
+    for (int h = 2; h <= height; ++h) {
+        // Descending k keeps U(k-1,t,h-1) available while overwriting U(k,t,h-1).
+        for (int k = std::min(h, k_max); k >= 2; --k) {
+            double v = 1;
+            for (int t = 1; t <= exact; ++t) {
+                v = 2 * v + u[k-1][t];
+                u[k][t] = h == k ? v : 2 * v + u[k][t];
+            }
+        }
     }
-};
-
-double TreeSizes::tree_size(int k, int t, int h)
-{
-    std::stack<Node> stack;
-
-    stack.push ({k, t, h, true});
-    while (!stack.empty())
-    {
-        Node& tos = stack.top();
-        if (tos.isU and tos.h == 1 and tos.k == 1)
-        {
-            treeU[std::make_tuple(tos.k, tos.t, tos.h)] = 1;
-            stack.pop ();
-        }
-        else if (tos.isU and tos.h > 1 and tos.k == 1)
-        {
-            auto son = treeU.find(std::make_tuple(tos.k, tos.t, tos.h - 1)); 
-            if (son != treeU.end())
-            {
-                treeU[std::make_tuple(tos.k, tos.t, tos.h)] = son->second;
-                stack.pop ();
-            }
-            else stack.push ({tos.k, tos.t, tos.h - 1, true});
-        }
-        else if (tos.h >= tos.k and tos.k >= 2 and tos.t == 0)
-        {
-            auto son = treeU.find(std::make_tuple(tos.k - 1, tos.t, tos.h - 1));
-            if (son != treeU.end())
-            {
-                if (tos.isU) treeU[std::make_tuple(tos.k, tos.t, tos.h)] = son->second;
-                else treeV[std::make_tuple(tos.k, tos.t, tos.h)] = son->second;
-                stack.pop ();
-            }
-            else stack.push ({tos.k - 1, tos.t, tos.h - 1, true});
-        }
-        else if (!tos.isU and tos.h >= tos.k and tos.k >= 2 and tos.t >= 1)
-        {
-            auto son1 = treeV.find(std::make_tuple(tos.k, tos.t - 1, tos. h));
-            auto son2 = treeU.find(std::make_tuple(tos.k - 1, tos.t, tos.h - 1));
-            if (son1 != treeV.end() and son2 != treeU.end())
-            {
-                treeV[std::make_tuple(tos.k, tos.t, tos.h)] = son1->second * 2 + son2->second;
-                stack.pop ();
-            }
-            else
-            {
-                stack.push ({tos.k - 1, tos.t, tos.h - 1, true});
-                stack.push ({tos.k, tos.t - 1, tos.h, false});
+    if (approximate) {
+        for (int k = 1; k <= k_max; ++k) {
+            for (int t = 1; t <= t_max; ++t) {
+                u[k][t] = k == 1 || t <= exact ? std::log(u[k][t]) : approx_log_size(k, t, height);
             }
         }
-        else if (tos.isU and tos.h == tos.k and tos.k >= 2)
-        {
-            auto son = treeV.find(std::make_tuple(tos.k, tos.t, tos.h));
-            if (son != treeV.end()) 
-            {
-                treeU[std::make_tuple(tos.k, tos.t, tos.h)] = son->second;
-                stack.pop ();
-            }
-            else stack.push ({tos.k, tos.t, tos.h, false});
-        }
-        else if (tos.isU and tos.h > tos.k and tos.k >= 2)
-        {
-            auto son1 = treeV.find(std::make_tuple(tos.k, tos.t, tos.h));
-            auto son2 = treeU.find(std::make_tuple(tos.k, tos.t, tos.h - 1));
-            if (son1 != treeV.end() and son2 != treeU.end())
-            {
-                treeU[std::make_tuple(tos.k, tos.t, tos.h)] = son1->second * 2 + son2->second;
-                stack.pop ();
-            }
-            else
-            {
-                stack.push ({tos.k, tos.t, tos.h - 1, true});
-                stack.push ({tos.k, tos.t, tos.h, false});
-            }
-        }
-        else assert(false); // We should never get here
     }
-    
-    return treeU[std::make_tuple(k, t, h)];
+    return u;
 }
 
 void
@@ -909,10 +836,10 @@ STRPMBase::search(int max_k, int max_t)
     using Pair = std::pair<int, int>;
     TreeSizes sizes;
     auto compare = [&](Pair lhs, Pair rhs) {
-        if (order == Order::Approx)
-            return sizes.approx_log_size(lhs.first, lhs.second, height) > sizes.approx_log_size(rhs.first, rhs.second, height);
-        if (order == Order::Size)
-            return sizes.tree_size(lhs.first, lhs.second, height) > sizes.tree_size(rhs.first, rhs.second, height);
+        if (order != Order::Ratio) {
+            if (sizes.empty()) sizes = tree_sizes(k_max, t_max, height, order == Order::Approx);
+            return sizes[lhs.first][lhs.second] > sizes[rhs.first][rhs.second];
+        }
         // Try pairs that fit both heights before growing only the even tree.
         if ((lhs.first > h1 + 1) != (rhs.first > h1 + 1)) return lhs.first > h1 + 1;
         return RatioCompare{}(lhs, rhs);
@@ -971,7 +898,8 @@ STRPMBase::search(int max_k, int max_t)
             deferred_solved = solved;
         }
         enqueue({k+1, t});
-        enqueue({k, t+1});
+        // A one-branch host is independent of the bit budget.
+        if (k > 1) enqueue({k, t+1});
         if (restore && !pq.empty()) {
             restore();
             stalled.clear();
